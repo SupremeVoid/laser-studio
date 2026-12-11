@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7DB8FF"/>
+      <stop offset="1" stop-color="#2F6FF0"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#FFF3B0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.3" stop-color="#FFD27A"/>
+      <stop offset="0.65" stop-color="#FF8A2B" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#FF6A00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- bright tile -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#tile)"/>
+  <rect x="8" y="8" width="240" height="120" rx="52" fill="#FFFFFF" opacity="0.10"/>
+  <!-- laser head -->
+  <rect x="88" y="30" width="80" height="54" rx="12" fill="#FFFFFF"/>
+  <rect x="108" y="84" width="40" height="18" rx="5" fill="#DCE9FF"/>
+  <!-- beam -->
+  <polygon points="118,102 138,102 132,176 124,176" fill="url(#beam)"/>
+  <!-- workpiece with engraved path -->
+  <rect x="36" y="172" width="184" height="50" rx="12" fill="#FFE2B0"/>
+  <rect x="36" y="206" width="184" height="16" rx="8" fill="#F0BE78"/>
+  <path d="M56 196 C 80 178, 102 214, 128 194" fill="none" stroke="#7A3D12" stroke-width="10" stroke-linecap="round"/>
+  <!-- burn spot -->
+  <circle cx="128" cy="194" r="30" fill="url(#glow)"/>
+  <circle cx="128" cy="194" r="7" fill="#FFFFFF"/>
+</svg>

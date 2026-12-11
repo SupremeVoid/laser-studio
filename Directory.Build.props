@@ -1,0 +1,16 @@
+﻿<Project>
+  <!-- Single source of truth for the version. A push to main with a version that has no release yet publishes it
+       (.github/workflows/build.yml); tools/release.ps1 bumps it and rolls the changelog. -->
+  <PropertyGroup>
+    <VersionPrefix>1.0.0</VersionPrefix>
+    <Product>Laser Studio</Product>
+    <Company>SupremeVoid</Company>
+    <Authors>SupremeVoid</Authors>
+    <Copyright>© 2026 SupremeVoid</Copyright>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <!-- Release: symbols inside the dlls, so a build is just the exe (no loose .pdb files). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+</Project>

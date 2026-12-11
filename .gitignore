@@ -1,0 +1,30 @@
+# Build output
+bin/
+obj/
+build/
+publish/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+*.DotSettings.user
+TestResults/
+
+# Runtime data written next to the exe (settings, logs, backups)
+**/data/logs/
+**/data/backups/
+**/data/settings.json
+**/data/profiles.json
+crash.log
+
+# Private notes, research and to-dos (kept locally, never pushed)
+notes/
+*.todo.md
+TODO.md
+
+# OS / tooling
+Thumbs.db
+.DS_Store
+*.swp
+.claude/settings.local.json

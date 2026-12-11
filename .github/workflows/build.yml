@@ -1,0 +1,131 @@
+name: Build & Release
+
+# Every push and pull request: build, run the tests (simulator only, no hardware) and keep the exe as an artifact.
+# Push / merge to main: if the version in Directory.Build.props has no GitHub release yet, publish one with the exe
+# and that version's CHANGELOG.md section as its text. Releasing = bump the version (tools/release.ps1) and push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      asset: ${{ steps.ver.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.VersionPrefix | Where-Object { $_ } | Select-Object -First 1
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "VersionPrefix '$v' in Directory.Build.props is not x.y.z" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "asset=LaserStudio-$v-win-x64.exe" >> $env:GITHUB_OUTPUT
+
+      - name: Restore
+        # Release restore: the app's Release configuration targets win-x64 self-contained (single-file exe).
+        run: dotnet restore LaserStudio.sln -p:Configuration=Release
+
+      - name: Build
+        run: dotnet build LaserStudio.sln -c Release --no-restore
+
+      - name: Test (simulator only – never touches hardware)
+        run: dotnet test tests/LaserStudio.Tests -c Release --no-build --logger "trx;LogFileName=results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: '**/TestResults/*.trx'
+          retention-days: 14
+
+      - name: Publish exe
+        shell: pwsh
+        run: |
+          # Builds that are not releases (pull requests, other branches) are marked as previews in their version.
+          $isMain = '${{ github.ref }}' -eq 'refs/heads/main'
+          $suffix = if ($isMain) { @() } else { @("-p:VersionSuffix=preview.${{ github.run_number }}") }
+          dotnet publish src/LaserStudio.App -c Release -o build @suffix
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item build/LaserStudio.exe "dist/${{ steps.ver.outputs.asset }}"
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laserstudio-exe
+          path: dist/
+          retention-days: 14
+
+  release:
+    name: Publish release
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      ASSET: ${{ needs.build.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version already released?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1 || git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "::notice::v$VERSION is already released – bump the version in Directory.Build.props (tools/release.ps1) to publish a new release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Release notes from CHANGELOG.md
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { found = 1; next } /^## \[/ { if (found) exit } found' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no section '## [$VERSION]' – add one (tools/release.ps1 does this) before releasing."
+            exit 1
+          fi
+          cat release-notes.md
+
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.skip == 'false'
+        with:
+          name: laserstudio-exe
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        if: steps.check.outputs.skip == 'false'
+        with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Laser Studio ${{ env.VERSION }}
+          body_path: release-notes.md
+          files: dist/${{ env.ASSET }}
+          make_latest: true

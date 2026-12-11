@@ -1,0 +1,564 @@
+﻿<Window x:Class="LaserStudio.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:LaserStudio.App.Controls"
+        Title="Laser Studio – Hanboost T1 Pro" Width="1440" Height="900" MinWidth="1150" MinHeight="720"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}" FontFamily="Segoe UI" FontSize="13">
+    <!-- Custom title bar: the client area covers the whole window. Native resize, Aero Snap / shake, the system menu
+         (Alt+Space, right-click on the caption) and double-click-to-maximize keep working through WindowChrome. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" UseAeroCaptionButtons="False" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+    <!-- 1px subtle frame when normal; MainWindow.Chrome.cs swaps it for padding = the off-screen frame when maximized. -->
+    <Border x:Name="RootBorder" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- ═══════════ Title bar ═══════════ -->
+        <Grid x:Name="TitleBar" Grid.Row="0" Background="{StaticResource Bg}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <!-- Icon: click opens the system menu (like the native window icon). -->
+            <Border x:Name="TitleIcon" Grid.Column="0" Width="40" Background="Transparent" WindowChrome.IsHitTestVisibleInChrome="True"
+                    MouseLeftButtonDown="TitleIcon_MouseLeftButtonDown" ToolTip="Window menu (Alt+Space)">
+                <Image Source="{StaticResource AppIconImage}" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Border>
+
+            <!-- ═══════════ Menu (inside the caption: must be hit-test visible in the chrome) ═══════════ -->
+            <Menu x:Name="MainMenu" Grid.Column="1" Background="Transparent" Foreground="{StaticResource Text}" VerticalAlignment="Center"
+                  WindowChrome.IsHitTestVisibleInChrome="True">
+                <MenuItem Header="_File" SubmenuOpened="FileMenu_Opened">
+                    <MenuItem x:Name="MenuNew" Header="_New project" InputGestureText="Ctrl+N" Click="NewProject_Click"/>
+                    <MenuItem x:Name="MenuOpen" Header="_Open project…" InputGestureText="Ctrl+O" Click="OpenProject_Click"/>
+                    <MenuItem x:Name="MenuRecent" Header="Open _recent">
+                        <MenuItem Header="(no recent projects)" IsEnabled="False"/>
+                    </MenuItem>
+                    <Separator/>
+                    <MenuItem Header="_Save project" InputGestureText="Ctrl+S" Click="SaveProject_Click"/>
+                    <MenuItem Header="Save project _as…" InputGestureText="Ctrl+Shift+S" Click="SaveProjectAs_Click"/>
+                    <Separator/>
+                    <MenuItem Header="Import _image…" Click="ImportImage_Click"/>
+                    <MenuItem Header="Import S_VG…" Click="ImportSvg_Click"/>
+                    <MenuItem Header="_Export G-code…" Click="SaveGcode_Click"/>
+                    <Separator/>
+                    <MenuItem Header="E_xit" Click="Exit_Click"/>
+                </MenuItem>
+                <MenuItem Header="_Edit" SubmenuOpened="EditMenu_Opened">
+                    <MenuItem x:Name="MenuUndo" Header="_Undo" InputGestureText="Ctrl+Z" Click="Undo_Click"/>
+                    <MenuItem x:Name="MenuRedo" Header="_Redo" InputGestureText="Ctrl+Y" Click="Redo_Click"/>
+                    <Separator/>
+                    <MenuItem x:Name="MenuCut" Header="Cu_t" InputGestureText="Ctrl+X" Click="Cut_Click"/>
+                    <MenuItem x:Name="MenuCopy" Header="_Copy" InputGestureText="Ctrl+C" Click="Copy_Click"/>
+                    <MenuItem x:Name="MenuPaste" Header="_Paste" InputGestureText="Ctrl+V" Click="Paste_Click"/>
+                    <MenuItem x:Name="MenuDuplicate" Header="_Duplicate" InputGestureText="Ctrl+D" Click="Duplicate_Click"/>
+                    <MenuItem x:Name="MenuDelete" Header="De_lete" InputGestureText="Del" Click="Delete_Click"/>
+                    <Separator/>
+                    <MenuItem Header="Move with arrow keys: 1 mm · Shift 10 mm · Ctrl 0.1 mm" IsEnabled="False"/>
+                </MenuItem>
+                <MenuItem Header="_Help">
+                    <MenuItem Header="Laser _safety notice…" Click="ShowSafety_Click"/>
+                    <MenuItem Header="Open _data folder" Click="OpenDataFolder_Click"/>
+                    <Separator/>
+                    <MenuItem Header="_About Laser Studio…" Click="About_Click"/>
+                </MenuItem>
+            </Menu>
+
+            <!-- Title: "Project* – Laser Studio" (UpdateTitle). Part of the caption: drag, double-click, right-click. -->
+            <TextBlock x:Name="TitleText" Grid.Column="2" Margin="16,0,12,0" IsHitTestVisible="False"
+                       Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
+                       TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="12.5"/>
+
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                        Command="{x:Static SystemCommands.MinimizeWindowCommand}" ToolTip="Minimize" AutomationProperties.Name="Minimize"/>
+                <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;"
+                        Command="{x:Static SystemCommands.MaximizeWindowCommand}" ToolTip="Maximize" AutomationProperties.Name="Maximize"/>
+                <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseButton}" Content="&#xE8BB;"
+                        Command="{x:Static SystemCommands.CloseWindowCommand}" ToolTip="Close" AutomationProperties.Name="Close"/>
+            </StackPanel>
+        </Grid>
+
+    <DockPanel Grid.Row="1">
+        <!-- ═══════════ Top bar: connection & machine state ═══════════ -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,6">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <ComboBox x:Name="PortCombo" Width="290" ToolTip="Serial port. The T1 Pro shows up as a CH340 USB-Serial device."/>
+                    <Button Content="⟳" ToolTip="Refresh ports" Click="RefreshPorts_Click" Width="32"/>
+                    <Button x:Name="ConnectButton" Content="Connect" Width="100" Style="{StaticResource AccentButton}" Click="Connect_Click"/>
+                    <Border x:Name="StatePill" CornerRadius="10" Padding="10,3" Margin="10,0,0,0" Background="#FF374151" VerticalAlignment="Center">
+                        <TextBlock x:Name="StateText" Text="Disconnected" FontWeight="SemiBold"/>
+                    </Border>
+                    <TextBlock x:Name="PosText" Text="X —  Y —" Margin="14,0,0,0" FontFamily="Consolas" FontSize="14"/>
+                    <TextBlock x:Name="HomedText" Text="" Margin="12,0,0,0" Style="{StaticResource MutedText}"/>
+                    <TextBlock x:Name="PinsText" Text="" Margin="12,0,0,0" Style="{StaticResource MutedText}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                    <Border x:Name="ArmedPill" CornerRadius="10" Padding="10,3" Margin="0,0,12,0" Background="#FF374151" VerticalAlignment="Center">
+                        <TextBlock x:Name="ArmedText" Text="LASER SAFE" FontWeight="Bold"/>
+                    </Border>
+                    <TextBlock Text="Module:" Style="{StaticResource MutedText}" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="ModuleCombo" Width="220" FontWeight="Bold" SelectionChanged="ModuleCombo_SelectionChanged"
+                              ToolTip="Which laser head is installed? There is no hardware detection – profiles and power caps follow this choice."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ═══════════ Bottom bar: job control ═══════════ -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Grid.Column="0">
+                    <Button x:Name="PreviewButton" Content="① Preview &amp; check" Click="Preview_Click" Padding="14,10" ToolTip="Generate the toolpath, estimate time and run all safety checks"/>
+                    <Button x:Name="FrameButton" Content="② Frame (laser off)" Click="Frame_Click" Padding="14,10" ToolTip="Trace the job outline with the laser OFF so you can check placement"/>
+                    <Button x:Name="SaveGcodeButton" Content="Save G-code…" Click="SaveGcode_Click" Padding="10,10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="16,0">
+                    <TextBlock x:Name="JobInfoText" Text="No job prepared." TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                    <ProgressBar x:Name="JobProgress" Height="12" Margin="0,4,0,0" Minimum="0" Maximum="1"/>
+                    <TextBlock x:Name="JobTimeText" Text="" FontFamily="Consolas" FontSize="12" Margin="0,3,0,0" Style="{StaticResource MutedText}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Grid.Column="2">
+                    <Button x:Name="StartButton" Click="Start_Click" Style="{StaticResource DangerButton}" Width="170" Height="48" FontSize="16"
+                            ToolTip="Start the job (a confirmation dialog follows)">
+                        <TextBlock x:Name="StartButtonText" Text="● START" FontWeight="Bold"/>
+                    </Button>
+                    <Button x:Name="PauseButton" Content="❚❚ Pause" Click="Pause_Click" Width="100" Height="48" IsEnabled="False"/>
+                    <Button x:Name="StopButton" Content="■ Stop" Click="Stop_Click" Width="90" Height="48" IsEnabled="False"
+                            ToolTip="Controlled stop: feed hold, then reset. Position is kept."/>
+                    <Button x:Name="EStopButton" Click="EStop_Click" Width="110" Height="48" Background="#FF7F1D1D" BorderBrush="#FFFCA5A5" BorderThickness="2"
+                            ToolTip="EMERGENCY STOP (Esc): immediate feed hold + reset. Hardware stop: unplug the lower (power) USB-C.">
+                        <TextBlock Text="E-STOP" FontWeight="Black" FontSize="15"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ═══════════ Presence banner ═══════════ -->
+        <Border x:Name="PresenceBanner" DockPanel.Dock="Bottom" Background="#FF92400E" Padding="10,6" Visibility="Collapsed">
+            <DockPanel>
+                <Button Content="I'm here – continue" DockPanel.Dock="Right" Click="PresenceAck_Click" Style="{StaticResource AccentButton}"/>
+                <TextBlock x:Name="PresenceText" Text="Are you still watching the laser? The job pauses automatically in 60 s." FontWeight="SemiBold"/>
+            </DockPanel>
+        </Border>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="400"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ═══════════ Left: design ═══════════ -->
+            <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10">
+                    <StackPanel>
+                        <TextBlock Text="MATERIAL (your workpiece on the 55 × 55 mm bed)" Style="{StaticResource Header}" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="MaterialInfo" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,2,4"/>
+                        <UniformGrid Columns="2">
+                            <Button x:Name="MaterialAddButton" Content="Add material…" Click="EditMaterial_Click" ToolTip="Size, thickness, shape and position of the piece you engrave on"/>
+                            <Button x:Name="MaterialRemoveButton" Content="Remove" Click="RemoveMaterial_Click"/>
+                            <Button x:Name="MaterialFromHeadLL" Content="⌖ Corner ↙ = head" Click="MaterialFromHeadLL_Click"
+                                    ToolTip="Use the current head position (jog there with the laser off) as the material's lower-left corner"/>
+                            <Button x:Name="MaterialFromHeadUR" Content="⌖ Corner ↗ = head" Click="MaterialFromHeadUR_Click"
+                                    ToolTip="Use the current head position as the material's upper-right corner"/>
+                            <Button x:Name="MaterialCenterButton" Content="Center designs" Click="CenterDesignsOnMaterial_Click"
+                                    ToolTip="Move all unlocked designs so they are centred on the material"/>
+                            <Button x:Name="MaterialFrameButton" Content="Frame (laser off)" Click="FrameMaterial_Click"
+                                    ToolTip="Trace the material outline with the laser OFF to check it lies where the app thinks"/>
+                        </UniformGrid>
+                        <CheckBox x:Name="MaterialLockCheck" Content="🔒 Lock material" Click="MaterialLock_Click" ToolTip="A locked material cannot be dragged or re-captured by accident"/>
+                        <TextBlock x:Name="MaterialHeadHint" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,2,4"/>
+
+                        <TextBlock Text="DESIGN" Style="{StaticResource Header}"/>
+                        <UniformGrid x:Name="DesignButtons" Columns="2">
+                            <Button Content="🖼 Image…" Click="ImportImage_Click" ToolTip="PNG, JPG, BMP, GIF, TIFF"/>
+                            <Button Content="✒ SVG…" Click="ImportSvg_Click"/>
+                            <Button Content="T  Text…" Click="AddText_Click"/>
+                            <Button Content="▭ Shape…" Click="AddShape_Click"/>
+                            <Button Content="{}{} G-code…" Click="ImportGcode_Click" ToolTip="Run an existing .nc / .gcode file (validated before streaming)"/>
+                            <Button Content="✕ Remove" Click="RemoveItem_Click"/>
+                        </UniformGrid>
+                        <ListBox x:Name="ItemList" Height="240" Margin="2,6,2,2" SelectionChanged="ItemList_SelectionChanged" HorizontalContentAlignment="Stretch"
+                                 MouseDoubleClick="ItemList_DoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ToolTip="🔒 = locked (cannot be moved or edited). Checkbox = include in job. Double-click a parametric shape to edit it.">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Button x:Name="lockBtn" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Content="🔓" Opacity="0.35"
+                                                Click="ListLock_Click" ToolTip="Lock / unlock this object"/>
+                                        <CheckBox x:Name="incl" DockPanel.Dock="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Margin="2,0,4,0"
+                                                  Click="ListInclude_Click" ToolTip="Include in job"/>
+                                        <TextBlock x:Name="nm" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Locked}" Value="True">
+                                            <Setter TargetName="lockBtn" Property="Content" Value="🔒"/>
+                                            <Setter TargetName="lockBtn" Property="Opacity" Value="1"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                            <Setter TargetName="nm" Property="Opacity" Value="0.45"/>
+                                            <Setter TargetName="nm" Property="TextDecorations" Value="Strikethrough"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- ═══════════ Center: workspace ═══════════ -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <c:WorkspaceView x:Name="Workspace"/>
+                <Border Grid.Row="1" Background="{StaticResource Panel}" Padding="8,3">
+                    <DockPanel>
+                        <TextBlock x:Name="CursorText" DockPanel.Dock="Right" FontFamily="Consolas" Style="{StaticResource MutedText}"/>
+                        <CheckBox x:Name="ShowTravelCheck" Content="Show travel moves" IsChecked="True" Click="ShowTravel_Click" DockPanel.Dock="Left"/>
+                        <TextBlock x:Name="IssuesSummary" Margin="12,0" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- ═══════════ Right: tabs ═══════════ -->
+            <TabControl Grid.Column="2" x:Name="RightTabs">
+                <!-- Object: properties of the selected design element -->
+                <TabItem Header="Object" x:Name="ObjectTab">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="2,0,6,6">
+                            <TextBlock x:Name="ObjectTitle" Text="No object selected" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="2,0,2,2"/>
+                            <TextBlock x:Name="ObjectSubtitle" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,2,6"
+                                       Text="Click an object on the canvas or in the DESIGN list to edit its size, position, rotation, profile and image settings here."/>
+                    <StackPanel x:Name="ItemPanel" IsEnabled="False" Visibility="Collapsed">
+                        <WrapPanel Margin="0,4,0,0">
+                            <CheckBox x:Name="ItemLockedCheck" Content="🔒 Locked" Click="ItemLocked_Click" ToolTip="Locked objects cannot be moved, resized, rotated or re-profiled"/>
+                            <CheckBox x:Name="ItemEnabledCheck" Content="Include in job" Click="ItemEnabled_Click" Margin="12,4,2,4" ToolTip="Unticked objects stay on the canvas (hatched) but are not engraved"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="ItemLockedHint" Text="Locked – unlock to change placement or settings." Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,0,2,2" Visibility="Collapsed"/>
+                        <StackPanel x:Name="ItemEditPanel">
+                        <TextBlock Text="PLACEMENT (mm, work coordinates)" Style="{StaticResource Header}"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="22"/><ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <Label Content="X"/><TextBox x:Name="ItemX" Grid.Column="1" LostFocus="ItemField_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="Y" Grid.Column="2"/><TextBox x:Name="ItemY" Grid.Column="3" LostFocus="ItemField_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="W" Grid.Row="1"/><TextBox x:Name="ItemW" Grid.Row="1" Grid.Column="1" LostFocus="ItemSize_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="H" Grid.Row="1" Grid.Column="2"/><TextBox x:Name="ItemH" Grid.Row="1" Grid.Column="3" LostFocus="ItemSize_Changed" KeyDown="Field_KeyDown"/>
+                        </Grid>
+                        <WrapPanel>
+                            <CheckBox x:Name="ItemLock" Content="Lock aspect" Click="ItemFlags_Changed" ToolTip="On: resizing keeps the proportions (W/H fields and all canvas handles). Off: stretch freely. Shift while dragging inverts it. ↺ Original aspect undoes stretching."/>
+                            <CheckBox x:Name="ItemMirrorX" Content="Mirror H" Click="ItemFlags_Changed" Margin="8,4,2,4"/>
+                            <CheckBox x:Name="ItemMirrorY" Content="Mirror V" Click="ItemFlags_Changed" Margin="8,4,2,4"/>
+                        </WrapPanel>
+                        <DockPanel Margin="0,2,0,0">
+                            <Label Content="Rotation °" DockPanel.Dock="Left"/>
+                            <Button Content="⟳ 90°" DockPanel.Dock="Right" Tag="-90" Click="RotateItem_Click" ToolTip="Rotate 90° clockwise"/>
+                            <Button Content="⟲ 90°" DockPanel.Dock="Right" Tag="90" Click="RotateItem_Click" ToolTip="Rotate 90° counter-clockwise"/>
+                            <TextBox x:Name="ItemRot" LostFocus="ItemRotation_Changed" KeyDown="Field_KeyDown" ToolTip="Any angle, counter-clockwise, about the object's centre"/>
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button Content="Center" Click="CenterItem_Click"/>
+                            <Button Content="Fit to area" Click="FitItem_Click"/>
+                            <Button Content="↺ Original aspect" Click="OriginalAspect_Click" ToolTip="Undo stretching: restore the object's own proportions (keeps width and centre)"/>
+                            <Button Content="✎ Edit shape…" x:Name="EditShapeButton" Click="EditItem_Click" ToolTip="Re-open the shape editor (exact size, corners, rotation)"/>
+                        </WrapPanel>
+
+                        <TextBlock Text="PROFILE" Style="{StaticResource Header}"/>
+                        <ComboBox x:Name="ItemProfileCombo" SelectionChanged="ItemProfile_Changed"/>
+                        <TextBlock x:Name="ItemProfileInfo" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,4"/>
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="110"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <Label Content="Speed mm/min"/><TextBox x:Name="OvSpeed" Grid.Column="1" LostFocus="ItemOverride_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="Power %" Grid.Row="1"/><TextBox x:Name="OvPower" Grid.Row="1" Grid.Column="1" LostFocus="ItemOverride_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="Passes" Grid.Row="2"/><TextBox x:Name="OvPasses" Grid.Row="2" Grid.Column="1" LostFocus="ItemOverride_Changed" KeyDown="Field_KeyDown"/>
+                            <Label Content="Mode" Grid.Row="3"/><ComboBox x:Name="OvOperation" Grid.Row="3" Grid.Column="1" SelectionChanged="ItemOperation_Changed"/>
+                        </Grid>
+                        <TextBlock Text="Values here apply to this object only. Edit the profile in the Profiles tab to make them permanent." Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,2,2,0"/>
+                        <Button Content="Save current as profile…" Click="SaveCurrentAsProfile_Click" HorizontalAlignment="Left"
+                                ToolTip="New profile with these laser settings, the image adjustments and the current material"/>
+
+                        <StackPanel x:Name="ImagePanel">
+                            <TextBlock Text="IMAGE" Style="{StaticResource Header}"/>
+                            <ComboBox x:Name="ImgMode" SelectionChanged="ImgAdjust_Changed" ToolTip="Dithering / grayscale mode"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="80"/><ColumnDefinition/><ColumnDefinition Width="40"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                <Label Content="Brightness"/><Slider x:Name="ImgBright" Grid.Column="1" Minimum="-1" Maximum="1" ValueChanged="ImgSlider_Changed"/><TextBlock x:Name="ImgBrightV" Grid.Column="2" Style="{StaticResource MutedText}"/>
+                                <Label Content="Contrast" Grid.Row="1"/><Slider x:Name="ImgContrast" Grid.Row="1" Grid.Column="1" Minimum="-1" Maximum="1" ValueChanged="ImgSlider_Changed"/><TextBlock x:Name="ImgContrastV" Grid.Row="1" Grid.Column="2" Style="{StaticResource MutedText}"/>
+                                <Label Content="Gamma" Grid.Row="2"/><Slider x:Name="ImgGamma" Grid.Row="2" Grid.Column="1" Minimum="0.3" Maximum="3" Value="1" ValueChanged="ImgSlider_Changed"/><TextBlock x:Name="ImgGammaV" Grid.Row="2" Grid.Column="2" Style="{StaticResource MutedText}"/>
+                                <Label Content="Threshold" Grid.Row="3"/><Slider x:Name="ImgThresh" Grid.Row="3" Grid.Column="1" Minimum="1" Maximum="254" Value="128" ValueChanged="ImgSlider_Changed"/><TextBlock x:Name="ImgThreshV" Grid.Row="3" Grid.Column="2" Style="{StaticResource MutedText}"/>
+                            </Grid>
+                            <CheckBox x:Name="ImgInvert" Content="Invert (for dark materials like slate)" Click="ImgAdjust_Changed"/>
+                            <TextBlock x:Name="ImgInfo" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Checks -->
+                <TabItem Header="Checks" x:Name="ChecksTab">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="SAFETY &amp; VALIDATION" Style="{StaticResource Header}" Margin="0,0,0,6"/>
+                        <ListBox x:Name="IssueList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,3">
+                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Color}" FontWeight="Bold" Width="22" VerticalAlignment="Top"/>
+                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Machine -->
+                <TabItem Header="Machine">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="MachinePanel">
+                            <TextBlock Text="JOG (laser always off)" Style="{StaticResource Header}" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Grid>
+                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Button Content="↖" Style="{StaticResource JogButton}" Tag="-1,1" Click="Jog_Click"/>
+                                    <Button Content="↑" Style="{StaticResource JogButton}" Grid.Column="1" Tag="0,1" Click="Jog_Click"/>
+                                    <Button Content="↗" Style="{StaticResource JogButton}" Grid.Column="2" Tag="1,1" Click="Jog_Click"/>
+                                    <Button Content="←" Style="{StaticResource JogButton}" Grid.Row="1" Tag="-1,0" Click="Jog_Click"/>
+                                    <Button Content="⌂" Style="{StaticResource JogButton}" Grid.Row="1" Grid.Column="1" Click="GoOrigin_Click" ToolTip="Go to work origin"/>
+                                    <Button Content="→" Style="{StaticResource JogButton}" Grid.Row="1" Grid.Column="2" Tag="1,0" Click="Jog_Click"/>
+                                    <Button Content="↙" Style="{StaticResource JogButton}" Grid.Row="2" Tag="-1,-1" Click="Jog_Click"/>
+                                    <Button Content="↓" Style="{StaticResource JogButton}" Grid.Row="2" Grid.Column="1" Tag="0,-1" Click="Jog_Click"/>
+                                    <Button Content="↘" Style="{StaticResource JogButton}" Grid.Row="2" Grid.Column="2" Tag="1,-1" Click="Jog_Click"/>
+                                </Grid>
+                                <StackPanel Margin="12,0,0,0">
+                                    <TextBlock Text="Step (mm)" Style="{StaticResource MutedText}"/>
+                                    <ComboBox x:Name="JogStepCombo" Width="90" SelectionChanged="JogStep_Changed"/>
+                                    <TextBlock Text="Feed (mm/min)" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+                                    <TextBox x:Name="JogFeedBox" Width="90" Text="1000" LostFocus="JogFeed_Changed"/>
+                                    <Button Content="Stop jog" Click="JogCancel_Click" Margin="2,8,2,2"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <TextBlock Text="MACHINE" Style="{StaticResource Header}"/>
+                            <UniformGrid Columns="2">
+                                <Button Content="Home ($H)" Click="Home_Click" ToolTip="Runs the homing cycle; makes positions trustworthy"/>
+                                <Button Content="Unlock ($X)" Click="Unlock_Click" ToolTip="Clears an alarm WITHOUT homing – position may be wrong"/>
+                                <Button Content="Set origin here" Click="SetOrigin_Click" ToolTip="G10 L20 P1 X0 Y0"/>
+                                <Button Content="Clear origin" Click="ClearOrigin_Click" ToolTip="Work coordinates = machine coordinates"/>
+                                <Button Content="Reset (Ctrl-X)" Click="SoftReset_Click"/>
+                                <Button Content="Read settings" Click="ReadSettings_Click"/>
+                            </UniformGrid>
+                            <TextBlock Text="Job origin" Style="{StaticResource MutedText}" Margin="2,8,0,0"/>
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="StartAbsolute" Content="Absolute (bed 0,0)" GroupName="start" Click="StartFrom_Click"/>
+                                <RadioButton x:Name="StartCurrent" Content="Work origin (G54)" GroupName="start" Margin="12,4,2,4" Click="StartFrom_Click"/>
+                            </StackPanel>
+                            <TextBlock x:Name="MachineInfo" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,6"/>
+
+                            <TextBlock Text="CONSOLE" Style="{StaticResource Header}"/>
+                            <ListBox x:Name="ConsoleList" Height="230" FontFamily="Consolas" FontSize="11.5" VirtualizingPanel.IsVirtualizing="True"/>
+                            <DockPanel Margin="0,4,0,0">
+                                <Button Content="Send" DockPanel.Dock="Right" Click="ConsoleSend_Click"/>
+                                <TextBox x:Name="ConsoleInput" KeyDown="ConsoleInput_KeyDown" FontFamily="Consolas"
+                                         ToolTip="GRBL command. Laser-on commands (M3/M4/S&gt;0) are blocked here – use a job. ↑/↓ = history"/>
+                            </DockPanel>
+                            <CheckBox x:Name="ConsoleShowStatus" Content="Show status reports" Margin="2,4"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- Profiles -->
+                <TabItem Header="Profiles">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="PROFILE LIBRARY (active module)" Style="{StaticResource Header}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="ProfileFilter" TextChanged="ProfileFilter_Changed" ToolTip="Filter by name or material"/>
+                        </StackPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,4">
+                            <Button Content="New" Click="ProfileNew_Click"/>
+                            <Button Content="Duplicate" Click="ProfileDuplicate_Click"/>
+                            <Button Content="Delete" Click="ProfileDelete_Click"/>
+                            <Button Content="Import…" Click="ProfileImport_Click"/>
+                            <Button Content="Export…" Click="ProfileExport_Click"/>
+                            <Button Content="Save current as profile…" Click="SaveCurrentAsProfile_Click"
+                                    ToolTip="New profile from the selected object's laser and image settings plus the current material (type, size, thickness, position)"/>
+                        </WrapPanel>
+                        <ListBox x:Name="ProfileList" DockPanel.Dock="Top" Height="190" SelectionChanged="ProfileList_SelectionChanged"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ProfileEditor" IsEnabled="False">
+                                <TextBlock Text="PROFILE CREATOR / EDITOR" Style="{StaticResource Header}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                                        <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                                    </Grid.RowDefinitions>
+                                    <Label Content="Name"/><TextBox x:Name="PName" Grid.Column="1"/>
+                                    <Label Content="Material" Grid.Row="1"/><TextBox x:Name="PMaterial" Grid.Row="1" Grid.Column="1"/>
+                                    <Label Content="Surface / thickness" Grid.Row="2"/><TextBox x:Name="PSurface" Grid.Row="2" Grid.Column="1"/>
+                                    <Label Content="Laser module" Grid.Row="3"/><ComboBox x:Name="PModule" Grid.Row="3" Grid.Column="1"/>
+                                    <Label Content="Operation" Grid.Row="4"/><ComboBox x:Name="POperation" Grid.Row="4" Grid.Column="1"/>
+                                    <Label Content="Speed (mm/min)" Grid.Row="5"/><TextBox x:Name="PSpeed" Grid.Row="5" Grid.Column="1"/>
+                                    <Label Content="Max power (%)" Grid.Row="6"/><TextBox x:Name="PPowerMax" Grid.Row="6" Grid.Column="1"/>
+                                    <Label Content="Min power (%)" Grid.Row="7"/><TextBox x:Name="PPowerMin" Grid.Row="7" Grid.Column="1" ToolTip="Grayscale mode: power used for the lightest non-white pixel"/>
+                                    <Label Content="Passes" Grid.Row="8"/><TextBox x:Name="PPasses" Grid.Row="8" Grid.Column="1"/>
+                                    <Label Content="Line interval (mm)" Grid.Row="9"/><TextBox x:Name="PInterval" Grid.Row="9" Grid.Column="1" TextChanged="PInterval_Changed"/>
+                                    <Label Content="Image mode" Grid.Row="10"/><ComboBox x:Name="PImageMode" Grid.Row="10" Grid.Column="1"/>
+                                    <Label Content="Overscan (mm)" Grid.Row="11"/><TextBox x:Name="POverscan" Grid.Row="11" Grid.Column="1" ToolTip="-1 = automatic from speed and acceleration"/>
+                                    <Label Content="Scan offset (mm)" Grid.Row="12"/><TextBox x:Name="PScanOffset" Grid.Row="12" Grid.Column="1" ToolTip="Shift of right-to-left rows; calibrate with the scan-offset test"/>
+                                    <Label Content="Hatch angle (°)" Grid.Row="13"/><TextBox x:Name="PHatch" Grid.Row="13" Grid.Column="1"/>
+                                    <Label Content="Notes" Grid.Row="14"/><TextBox x:Name="PNotes" Grid.Row="14" Grid.Column="1" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44"/>
+                                </Grid>
+                                <WrapPanel>
+                                    <CheckBox x:Name="PBidir" Content="Bidirectional"/>
+                                    <CheckBox x:Name="PCross" Content="Cross-hatch" Margin="10,4,2,4"/>
+                                    <CheckBox x:Name="PTested" Content="Tested on material" Margin="10,4,2,4"/>
+                                </WrapPanel>
+                                <TextBlock Text="MATERIAL PRESET" Style="{StaticResource Header}"/>
+                                <CheckBox x:Name="PHasSetup" Content="Profile includes the material (size, thickness, position)" Click="PSetupToggle_Click"/>
+                                <Grid x:Name="PSetupGrid">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition/><ColumnDefinition Width="60"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                    <Label Content="Width × height (mm)"/><TextBox x:Name="PSetupW" Grid.Column="1"/><Label Content="  ×" Grid.Column="2"/><TextBox x:Name="PSetupH" Grid.Column="3"/>
+                                    <Label Content="Thickness (mm)" Grid.Row="1"/><TextBox x:Name="PSetupT" Grid.Row="1" Grid.Column="1"/>
+                                    <CheckBox x:Name="PSetupEllipse" Content="Ellipse" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2"/>
+                                    <Label Content="Position X / Y (mm)" Grid.Row="2"/><TextBox x:Name="PSetupX" Grid.Row="2" Grid.Column="1" ToolTip="Lower-left X (work coordinates). Empty = centre on the bed."/>
+                                    <Label Content="  /" Grid.Row="2" Grid.Column="2"/><TextBox x:Name="PSetupY" Grid.Row="2" Grid.Column="3" ToolTip="Lower-left Y (work coordinates). Empty = centre on the bed."/>
+                                </Grid>
+                                <WrapPanel>
+                                    <Button Content="Use current material" Click="PSetupFromMaterial_Click" ToolTip="Copy the placed material into this preset"/>
+                                </WrapPanel>
+                                <TextBlock Text="IMAGE ADJUSTMENTS" Style="{StaticResource Header}"/>
+                                <CheckBox x:Name="PHasAdjust" Content="Profile includes image adjustments" Click="PAdjustToggle_Click"/>
+                                <Grid x:Name="PAdjustGrid">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition/><ColumnDefinition Width="80"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                    <Label Content="Brightness (−1…1)"/><TextBox x:Name="PAdjBright" Grid.Column="1"/>
+                                    <Label Content=" Contrast" Grid.Column="2"/><TextBox x:Name="PAdjContrast" Grid.Column="3"/>
+                                    <Label Content="Gamma (0.2…5)" Grid.Row="1"/><TextBox x:Name="PAdjGamma" Grid.Row="1" Grid.Column="1"/>
+                                    <Label Content=" Threshold" Grid.Row="1" Grid.Column="2"/><TextBox x:Name="PAdjThresh" Grid.Row="1" Grid.Column="3"/>
+                                    <CheckBox x:Name="PAdjInvert" Content="Invert" Grid.Row="2" Grid.Column="1"/>
+                                </Grid>
+                                <WrapPanel>
+                                    <Button Content="Use selected image's settings" Click="PAdjustFromImage_Click"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="PDpiText" Style="{StaticResource MutedText}"/>
+                                <TextBlock x:Name="PErrors" Foreground="{StaticResource Warn}" TextWrapping="Wrap" Margin="2,4"/>
+                                <WrapPanel>
+                                    <Button Content="Save profile" Style="{StaticResource AccentButton}" Click="ProfileSave_Click"/>
+                                    <Button x:Name="ProfileApplyButton" Content="Apply to selected object" Click="ProfileApply_Click"/>
+                                </WrapPanel>
+
+                                <TextBlock Text="CALIBRATION" Style="{StaticResource Header}"/>
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                                           Text="Engrave a test pattern on scrap material, pick the best result and save it into a profile. All patterns are placed as a job on the work area."/>
+                                <UniformGrid x:Name="CalibrationButtons" Columns="1">
+                                    <Button Content="Power × speed grid…" Click="TestGrid_Click"/>
+                                    <Button Content="Line interval strips" Click="TestInterval_Click"/>
+                                    <Button Content="Scan offset bars" Click="TestScanOffset_Click"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Graphics library -->
+                <TabItem Header="Library">
+                    <DockPanel x:Name="LibraryPane" IsVisibleChanged="LibraryPane_IsVisibleChanged">
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="GRAPHICS LIBRARY" Style="{StaticResource Header}" Margin="0,0,0,4"/>
+                            <DockPanel>
+                                <ComboBox x:Name="LibCategory" Width="140" DockPanel.Dock="Right" SelectionChanged="LibFilter_Changed" ToolTip="Category (sub-folder of the library)"/>
+                                <TextBox x:Name="LibSearch" TextChanged="LibFilter_Changed" ToolTip="Search by name, tag or category"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                            <Button x:Name="LibInsertButton" Content="Insert" Style="{StaticResource AccentButton}" Click="LibInsert_Click"
+                                    ToolTip="Add the graphic to the design, centred on the material (or the bed)"/>
+                            <Button Content="Import files…" Click="LibImport_Click" ToolTip="Copy SVG / PNG / JPG / BMP files or .lsproj templates into the library"/>
+                            <Button Content="Add selected object…" Click="LibAddSelected_Click" ToolTip="Store the selected design object in the library"/>
+                            <Button x:Name="LibRemoveButton" Content="Remove" Click="LibRemove_Click" ToolTip="Move a user graphic to the library trash (built-ins are read-only)"/>
+                            <Button Content="⟳" Click="LibRefresh_Click" ToolTip="Re-read the library folder" Width="32"/>
+                            <Button Content="Open folder" Click="LibOpenFolder_Click"/>
+                        </WrapPanel>
+                        <TextBlock x:Name="LibInfo" DockPanel.Dock="Bottom" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,4,2,0"/>
+                        <ListBox x:Name="LibList" Margin="0,6,0,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="LibList_SelectionChanged" MouseDoubleClick="LibList_DoubleClick">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Width="98" Margin="2" ToolTip="{Binding ToolTip}">
+                                        <Border Width="90" Height="90" Background="#FFF4EEE2" CornerRadius="4">
+                                            <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="8"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" FontSize="11.5" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding Badge}" Style="{StaticResource MutedText}" FontSize="10" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+
+                <!-- Settings -->
+                <TabItem Header="Settings">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="CONNECTION" Style="{StaticResource Header}" Margin="0,0,0,4"/>
+                            <CheckBox x:Name="SetAutoConnect" Content="Auto-connect to the last port on start"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                <Label Content="Streaming window (bytes)"/><TextBox x:Name="SetWindow" Grid.Column="1" ToolTip="Character-counting window. 127 is safe; the firmware reports 512 but that is unverified."/>
+                                <Label Content="Watchdog timeout (s)" Grid.Row="1"/><TextBox x:Name="SetWatchdog" Grid.Row="1" Grid.Column="1"/>
+                                <Label Content="Simulator speed (×)" Grid.Row="2"/><TextBox x:Name="SetSimSpeed" Grid.Row="2" Grid.Column="1" ToolTip="1 = real time"/>
+                            </Grid>
+                            <TextBlock Text="JOBS &amp; SAFETY" Style="{StaticResource Header}"/>
+                            <CheckBox x:Name="SetDryRunDefault" Content="Start dialog defaults to DRY RUN (laser off)"/>
+                            <CheckBox x:Name="SetReturnOrigin" Content="Return to origin after a job"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Label Content="Presence check every (min)"/><TextBox x:Name="SetPresence" Grid.Column="1" ToolTip="0 = off. If you do not confirm within 60 s the job pauses."/>
+                            </Grid>
+                            <Button Content="Save settings" Style="{StaticResource AccentButton}" Click="SaveSettings_Click" HorizontalAlignment="Left" Margin="2,8"/>
+
+                            <TextBlock Text="FIRMWARE SETTINGS (read-only view)" Style="{StaticResource Header}"/>
+                            <ListBox x:Name="FirmwareList" Height="220" FontFamily="Consolas" FontSize="11.5"/>
+                            <WrapPanel>
+                                <Button Content="Backup $$ to file…" Click="BackupSettings_Click"/>
+                                <Button Content="Open data folder" Click="OpenDataFolder_Click"/>
+                                <Button Content="Safety notice" Click="ShowSafety_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="AboutText" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="2,8"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </DockPanel>
+    </Grid>
+    </Border>
+</Window>
