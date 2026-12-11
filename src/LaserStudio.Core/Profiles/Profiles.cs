@@ -200,6 +200,41 @@ public static class ProfileRules
     }
 }
 
+/// <summary>
+/// Advice for images on coated metal (anodized aluminium, painted or powder-coated metal, metal business cards).
+/// The laser removes or bleaches the coating all-or-nothing, so laser power cannot make shades there: grayscale comes
+/// out uniform, and dithering (dot density) is needed. Dark coatings mark light, so photos need Invert.
+/// </summary>
+public static class ImageMaterialAdvice
+{
+    public sealed record Advice(bool IsWarning, string Text);
+
+    private static readonly string[] MetalWords = { "metal", "alumin", "anodi", "stainless", "steel", "brass", "copper", "titan" };
+
+    public static bool IsCoatedMetal(string? text) =>
+        !string.IsNullOrWhiteSpace(text) && MetalWords.Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Is the image engraved on metal, judged by its profile and the placed material (if any)?</summary>
+    public static bool OnMetal(MaterialProfile p, string? materialKind) =>
+        IsCoatedMetal(p.Material + " " + p.Name) || IsCoatedMetal(materialKind);
+
+    public const string GrayscaleOnMetal =
+        "Grayscale cannot shade coated metal: the coating is removed all-or-nothing, so the result looks uniform. "
+        + "Use a dithering mode (e.g. profile \"Anodized alu – photo (dithered)\").";
+
+    public const string InvertOnMetal =
+        "On dark coated metal (e.g. black metal cards) engraved spots turn light: tick Invert, or the photo comes out as a negative.";
+
+    public static IReadOnlyList<Advice> Check(MaterialProfile p, bool inverted, string? materialKind)
+    {
+        var list = new List<Advice>();
+        if (p.Operation != Operation.Image || !OnMetal(p, materialKind)) return list;
+        if (p.ImageMode == ImageMode.Grayscale) list.Add(new(true, GrayscaleOnMetal));
+        if (!inverted) list.Add(new(false, InvertOnMetal));
+        return list;
+    }
+}
+
 /// <summary>Materials that must never be lasered, plus warnings.</summary>
 public static class MaterialSafety
 {

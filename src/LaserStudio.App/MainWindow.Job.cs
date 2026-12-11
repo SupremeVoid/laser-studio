@@ -138,6 +138,9 @@ public partial class MainWindow
                     if (ms.Blocked) b.Report.Error($"\"{it.Name}\": {ms.Message}");
                     else if (ms.Warning) b.Report.Warn($"\"{it.Name}\": {ms.Message}");
                     if (!it.Profile.Tested) b.Report.Info($"\"{it.Name}\": profile \"{it.Profile.Name}\" is an untested starting point.");
+                    if (it is ImageItem img)
+                        foreach (var adv in ImageMaterialAdvice.Check(img.Profile, img.Adjust.Invert, material?.Kind))
+                            if (adv.IsWarning) b.Report.Warn($"\"{it.Name}\": {adv.Text}"); else b.Report.Info($"\"{it.Name}\": {adv.Text}");
                 }
                 if (gcode is not null) b.Report.Warn("Imported G-code: verify it was made for this machine (55×55 mm, S0–1000, M4).");
                 return b;

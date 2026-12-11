@@ -1,4 +1,4 @@
-using LaserStudio.Core.Imaging;
+﻿using LaserStudio.Core.Imaging;
 
 namespace LaserStudio.Core.Profiles;
 
@@ -34,6 +34,11 @@ public static class DefaultProfiles
         yield return P("bi-s-fabric-fill", S, "Fabric (cotton / denim)", "Fabric – fill engrave", Operation.Fill, 800, 40, notes: "Extrapolated.");
         yield return P("bi-s-anod-fill", S, "Anodized aluminium", "Anodized alu – fill", Operation.Fill, 300, 100, interval: 0.08, notes: "Official (300/1000).");
         yield return P("bi-s-paint-fill", S, "Painted / powder-coated metal", "Painted metal – fill", Operation.Fill, 300, 100, interval: 0.08, notes: "Extrapolated. Never galvanized.");
+        // Coated metal marks all-or-nothing (the coating is removed or not), so photos need dithering, not grayscale.
+        yield return P("bi-s-anod-photo", S, "Anodized aluminium", "Anodized alu – photo (dithered)", Operation.Image, 300, 100, interval: 0.08,
+            mode: ImageMode.JarvisJudiceNinke, notes: "Official fill values, dithered. Dark anodizing marks light: tick Invert in the image settings.");
+        yield return P("bi-s-paint-photo", S, "Painted / powder-coated metal", "Painted metal – photo (dithered)", Operation.Image, 300, 100, interval: 0.08,
+            mode: ImageMode.JarvisJudiceNinke, notes: "Extrapolated, dithered. Dark paint marks light: tick Invert. Never galvanized.");
         yield return P("bi-s-acryl-fill", S, "Acrylic (dark / opaque only)", "Dark acrylic – fill", Operation.Fill, 400, 100, notes: "Official (400/1000). Clear acrylic will not engrave.");
         yield return P("bi-s-pla-fill", S, "3D print (PLA)", "PLA print – fill", Operation.Fill, 400, 100, notes: "Official (400/1000).");
         yield return P("bi-s-slate-fill", S, "Slate / dark stone", "Slate – fill", Operation.Fill, 500, 80, notes: "Extrapolated. Often needs an inverted image.");

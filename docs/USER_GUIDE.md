@@ -88,9 +88,16 @@ These values were read from a T1 Pro with firmware 1.1h; other firmware versions
 ## Profiles
 
 - Built-in starting profiles for both modules: wood (fill / dithered image / grayscale photo / line), bamboo, card, paper,
-  leather, fabric, PLA, thin-paper cutting, and for the 1.6 W module also anodised aluminium, painted metal, dark acrylic and slate.
+  leather, fabric, PLA, thin-paper cutting, and for the 1.6 W module also anodised aluminium and painted metal (fill and
+  dithered photo), dark acrylic and slate.
   The values are Hanboost's official numbers where available, otherwise extrapolated.
   All are marked **untested**: calibrate before you rely on them.
+- **Photos on metal** (anodised aluminium, painted metal, the metal cards from the package): the laser removes the coating
+  completely or not at all, so power cannot make shades and *Grayscale* comes out uniform. Use a dithering mode – the
+  *photo (dithered)* profiles do – where the density of dots makes the shade. On dark metal the engraved spots turn light, so
+  tick **Invert** or the photo comes out as a negative. The Object tab and *Preview & check* point this out.
+- **Grayscale on wood** works because wood darkens gradually, but only within a narrow power window: above it, every shade
+  burns equally dark. Prefer a faster speed with a lower maximum power over a slow speed at 100 %.
 - In *Profiles → Calibration* you can generate test patterns:
   - a **power × speed grid**
   - **line interval strips**

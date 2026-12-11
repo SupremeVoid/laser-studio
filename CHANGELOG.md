@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   and burned path are drawn from cached images, so redrawing costs the same at 90 % as at 1 %.
 
 ### Added
+- Built-in profiles *Anodized alu – photo (dithered)* and *Painted metal – photo (dithered)* for the 1.6 W module
+  (300 mm/min, 100 %, 0.08 mm, Jarvis dithering).
+- Grayscale on coated metal is flagged in the Object tab and in *Preview & check*: the coating is removed all-or-nothing,
+  so grayscale comes out uniform and dithering is needed. Images on metal also get a hint to tick *Invert* on dark metal.
 - A project file passed on the command line (or dropped onto `LaserStudio.exe`) is opened at start.
 - The log notes when the display falls behind the controller (`[Perf]` lines), to diagnose slow PCs.
 

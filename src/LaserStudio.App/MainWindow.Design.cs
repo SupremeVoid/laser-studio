@@ -508,7 +508,14 @@ public partial class MainWindow
                                $"{p.Passes}× · {F(p.LineIntervalMm, "0.###")} mm ({F(p.Dpi, "0")} DPI)" +
                                (modified ? "\n(modified for this object)" : "") +
                                (p.Tested ? "" : "\n⚠ untested starting point – run a test grid first");
-        ItemProfileInfo.Foreground = p.ModuleId != ActiveModule.Id ? Brushes.OrangeRed : (Brush)FindResource("Muted");
+        bool metalWarn = false;
+        if (it is ImageItem img)
+            foreach (var adv in ImageMaterialAdvice.Check(p, img.Adjust.Invert, _material?.Kind))
+            {
+                ItemProfileInfo.Text += (adv.IsWarning ? "\n⚠ " : "\nⓘ ") + adv.Text;
+                metalWarn |= adv.IsWarning;
+            }
+        ItemProfileInfo.Foreground = p.ModuleId != ActiveModule.Id || metalWarn ? Brushes.OrangeRed : (Brush)FindResource("Muted");
         if (p.ModuleId != ActiveModule.Id) ItemProfileInfo.Text += "\n✖ profile belongs to a different laser module!";
     }
 
@@ -645,6 +652,7 @@ public partial class MainWindow
         img.Adjust.Invert = ImgInvert.IsChecked == true;
         if (ImgMode.SelectedItem is ImageMode m) img.Profile.ImageMode = m;
         UpdateImgLabels(img);
+        UpdateProfileInfo(img);
         AfterItemEdit();
     }
 
