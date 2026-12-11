@@ -13,7 +13,7 @@
     <!-- The published file is LaserStudio.exe (namespaces stay LaserStudio.App). -->
     <AssemblyName>LaserStudio</AssemblyName>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/SupremeVoid/laster-studio</RepositoryUrl>
+    <RepositoryUrl>https://github.com/SupremeVoid/laser-studio</RepositoryUrl>
     <!-- Exe / taskbar / Explorer icon. Path is relative to this project file (src/LaserStudio.App). -->
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
   </PropertyGroup>

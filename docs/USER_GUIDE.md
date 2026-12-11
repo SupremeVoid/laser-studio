@@ -9,7 +9,7 @@ No account and no cloud. It needs no installation and runs from its folder.
 
 ## Running it
 
-Download `LaserStudio-<version>-win-x64.exe` from the [Releases](https://github.com/SupremeVoid/laster-studio/releases/latest) page, put it in a folder of its own and
+Download `LaserStudio-<version>-win-x64.exe` from the [Releases](https://github.com/SupremeVoid/laser-studio/releases/latest) page, put it in a folder of its own and
 run it (Windows 10/11, x64). It is self-contained: no installation and no .NET runtime needed.
 Settings, profiles, the library, logs and backups are stored in a `data` folder next to the exe. If that folder is not
 writable, they go to `%APPDATA%\LaserStudio`.
