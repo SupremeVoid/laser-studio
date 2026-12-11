@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- On long image jobs the canvas fell behind the machine (about 20 s by the end of a 5-minute grayscale job), so the
+  preview was still running after the engraving had finished. Status updates no longer queue up, and the toolpath
+  and burned path are drawn from cached images, so redrawing costs the same at 90 % as at 1 %.
+
+### Added
+- A project file passed on the command line (or dropped onto `LaserStudio.exe`) is opened at start.
+- The log notes when the display falls behind the controller (`[Perf]` lines), to diagnose slow PCs.
+
 ## [1.0.0] - 2026-12-11
 
 First public release. Laser Studio was checked against a real T1 Pro (connect, homing, framing and a laser-off dry run

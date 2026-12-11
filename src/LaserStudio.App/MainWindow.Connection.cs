@@ -128,6 +128,7 @@ public partial class MainWindow
     {
         // A report queued before a disconnect must not overwrite the 'Disconnected' state (#30).
         if (_grbl.Link != LinkState.Connected) return;
+        NoteUiLag(receivedUtc);
         _lastShownStatus = s;
         TrackWorkOffset(s, receivedUtc);
         if (ConsoleShowStatus.IsChecked == true) AddConsole("< " + s.Raw);
@@ -144,6 +145,20 @@ public partial class MainWindow
         SetStatePill(s);
         UpdateArmedPill();
         UpdateMaterialMachineButtons();
+    }
+
+    private DateTime _lagLoggedAt;
+    private double _lagMaxMs;
+
+    /// <summary>Diagnostics: logs (at most once a second) when a status report reaches the screen late.</summary>
+    private void NoteUiLag(DateTime receivedUtc)
+    {
+        double ms = (DateTime.UtcNow - receivedUtc).TotalMilliseconds;
+        _lagMaxMs = Math.Max(_lagMaxMs, ms);
+        if (_lagMaxMs < 250 || DateTime.UtcNow - _lagLoggedAt < TimeSpan.FromSeconds(1)) return;
+        _logger.Write($"[Perf] Display is {_lagMaxMs:0} ms behind the controller.");
+        _lagLoggedAt = DateTime.UtcNow;
+        _lagMaxMs = 0;
     }
 
     private Pt EffectiveOffset(Pt wco) => _settings.StartFrom == Core.Settings.StartFrom.CurrentPosition ? wco : wco;
@@ -258,7 +273,9 @@ public partial class MainWindow
 
     private void TrackWorkOffset(GrblStatus s, DateTime receivedUtc)
     {
-        if (_wcoConfirmPending && receivedUtc > _wcoPendingSinceUtc && s.Raw.Contains("WCO:", StringComparison.Ordinal))
+        // Reports are coalesced, so the one carrying WCO may have been skipped: use when the last one arrived.
+        var lastWco = new DateTime(Interlocked.Read(ref _lastWcoReportTicks), DateTimeKind.Utc);
+        if (_wcoConfirmPending && lastWco > _wcoPendingSinceUtc)
             _wcoConfirmPending = false;
         var wco = s.Wco ?? Vec3.Zero;
         var off = new Pt(wco.X, wco.Y);

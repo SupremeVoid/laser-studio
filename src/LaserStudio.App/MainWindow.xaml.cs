@@ -63,9 +63,16 @@ public partial class MainWindow : Window
         // (closed) window or the (disposed) logger.
         _grbl.Log += e => Post(() => OnLog(e));
         _grbl.LinkChanged += s => Post(() => OnLinkChanged(s));
-        _grbl.StatusReceived += s => { var at = DateTime.UtcNow; Post(() => OnStatus(s, at), DispatcherPriority.Background); };
+        // Status (5/s) and progress arrive faster than a busy canvas may redraw: only the newest value waits on the
+        // dispatcher, so the display can never fall behind the machine (a queue of stale reports lagged 20 s+).
+        _grbl.StatusReceived += s =>
+        {
+            var at = DateTime.UtcNow;
+            if (s.Raw.Contains("WCO:", StringComparison.Ordinal)) Interlocked.Exchange(ref _lastWcoReportTicks, at.Ticks);
+            _statusSlot.Post(this, new(s, at), x => OnStatus(x.Status, x.At), DispatcherPriority.Background);
+        };
         _grbl.AlarmRaised += code => Post(() => OnAlarm(code));
-        _grbl.JobProgressChanged += p => Post(() => OnJobProgress(p), DispatcherPriority.Background);
+        _grbl.JobProgressChanged += p => _progressSlot.Post(this, p, OnJobProgress, DispatcherPriority.Background);
         _grbl.JobFinished += r => Post(() => OnJobFinished(r));
         _grbl.SettingsUpdated += () => Post(OnSettingsUpdated);
         _grbl.PositionTrustChanged += _ => Post(UpdateMachineInfo);
@@ -102,10 +109,38 @@ public partial class MainWindow : Window
             _settings.SafetyAcknowledged = DateTime.Now;
             SaveSettings();
         }
+        // "Open with" / drag a project onto the exe: LaserStudio.exe path\to\project.lsproj
+        var arg = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault(x => x.EndsWith(".lsproj", StringComparison.OrdinalIgnoreCase));
+        if (arg is not null && File.Exists(arg)) OpenProjectPath(arg);
         if (_settings.AutoConnect && !string.IsNullOrEmpty(_settings.LastPort))
         {
             var p = PortCombo.Items.OfType<PortInfo>().FirstOrDefault(x => x.PortName == _settings.LastPort);
             if (p is not null) { PortCombo.SelectedItem = p; await ConnectAsync(); }
+        }
+    }
+
+    private sealed record StatusAt(GrblStatus Status, DateTime At);
+    private readonly LatestSlot<StatusAt> _statusSlot = new();
+    private readonly LatestSlot<JobProgress> _progressSlot = new();
+    private long _lastWcoReportTicks;
+
+    /// <summary>
+    /// Coalescing post for high-rate events: a new value replaces one that has not been shown yet, and at most one
+    /// dispatcher call is pending, so no backlog of stale values can build up.
+    /// </summary>
+    private sealed class LatestSlot<T> where T : class
+    {
+        private T? _value;
+        private int _posted;
+        public void Post(MainWindow w, T value, Action<T> handle, DispatcherPriority priority)
+        {
+            Interlocked.Exchange(ref _value, value);
+            if (Interlocked.Exchange(ref _posted, 1) == 1) return;
+            w.Post(() =>
+            {
+                Interlocked.Exchange(ref _posted, 0);
+                if (Interlocked.Exchange(ref _value, null) is { } v) handle(v);
+            }, priority);
         }
     }
 

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LaserStudio.Core.Gcode;
 using LaserStudio.Core.Machine;
@@ -40,6 +41,15 @@ public sealed class WorkspaceView : FrameworkElement
     private readonly GeometryStack _simChunks = new();
     private int _simConsumed;
 
+    // Heavy line layers are rasterised into bitmaps at device resolution, so a live frame costs one DrawImage per
+    // layer instead of re-stroking tens of thousands of segments (which made the display fall behind the machine
+    // on long image jobs). The static toolpath is drawn once; done/sim burns are painted incrementally.
+    private readonly LayerBitmap _pathBmp = new(), _doneBmp = new(), _simBmp = new();
+    private readonly List<Geometry> _donePending = new(), _simPending = new();
+    private DateTime _sizeSettledUtc = DateTime.MinValue;
+    private DispatcherTimer? _settleTimer;
+    private bool _showTravel = true;
+
     // Cached placed geometry of vector items (rebuilt only when placement, artwork or offset change).
     private readonly ConditionalWeakTable<VectorItem, VectorGeomCache> _vecCache = new();
 
@@ -52,6 +62,41 @@ public sealed class WorkspaceView : FrameworkElement
     {
         public object? Key;
         public Geometry? Geometry;
+    }
+
+    /// <summary>A bitmap the size of the control (device pixels) that line layers are rendered into.</summary>
+    private sealed class LayerBitmap
+    {
+        private RenderTargetBitmap? _bmp;
+        private int _w, _h;
+        private double _scaleX = 1, _scaleY = 1;
+        public bool Valid => _bmp is not null;
+        public void Reset() => _bmp = null;
+
+        /// <summary>Makes sure the bitmap matches the control; returns true when it was (re)created empty.</summary>
+        public bool Ensure(Visual owner, double width, double height)
+        {
+            var dpi = VisualTreeHelper.GetDpi(owner);
+            int w = Math.Max(1, (int)Math.Ceiling(width * dpi.DpiScaleX)), h = Math.Max(1, (int)Math.Ceiling(height * dpi.DpiScaleY));
+            if (_bmp is not null && w == _w && h == _h && dpi.DpiScaleX == _scaleX && dpi.DpiScaleY == _scaleY) return false;
+            _w = w; _h = h; _scaleX = dpi.DpiScaleX; _scaleY = dpi.DpiScaleY;
+            _bmp = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            return true;
+        }
+
+        /// <summary>Paints on top of what the bitmap already holds.</summary>
+        public void Paint(Action<DrawingContext> draw)
+        {
+            if (_bmp is null) return;
+            var v = new DrawingVisual();
+            using (var dc = v.RenderOpen()) draw(dc);
+            _bmp.Render(v);
+        }
+
+        public void DrawTo(DrawingContext dc)
+        {
+            if (_bmp is not null) dc.DrawImage(_bmp, new Rect(0, 0, _w / _scaleX, _h / _scaleY));
+        }
     }
 
     /// <summary>
@@ -82,6 +127,7 @@ public sealed class WorkspaceView : FrameworkElement
         {
             foreach (var (g, _) in _items) dc.DrawGeometry(null, pen, g);
         }
+        public IEnumerable<Geometry> Items => _items.Select(x => x.G);
     }
 
     // interaction
@@ -94,7 +140,11 @@ public sealed class WorkspaceView : FrameworkElement
     private CPt _hCenter;
 
     public Func<DesignItem, ImageSource?>? ImageProvider { get; set; }
-    public bool ShowTravel { get; set; } = true;
+    public bool ShowTravel
+    {
+        get => _showTravel;
+        set { if (_showTravel == value) return; _showTravel = value; _pathBmp.Reset(); InvalidateVisual(); }
+    }
     public bool AllowEditing { get; set; } = true;
 
     public event Action<DesignItem?>? SelectionChanged;
@@ -232,6 +282,8 @@ public sealed class WorkspaceView : FrameworkElement
         _toolpath = a;
         if (a is null) { _outsideSegs = null; _outsideGeom = null; }
         _doneChunks.Clear();
+        _donePending.Clear();
+        _doneBmp.Reset();
         _doneSegIndex = 0;
         RebuildToolpath();
         InvalidateVisual();
@@ -241,6 +293,8 @@ public sealed class WorkspaceView : FrameworkElement
     {
         lock (_simBurns) { _simBurns.Clear(); }
         _simChunks.Clear();
+        _simPending.Clear();
+        _simBmp.Reset();
         _simConsumed = 0;
         InvalidateVisual();
     }
@@ -256,7 +310,11 @@ public sealed class WorkspaceView : FrameworkElement
     {
         if (_toolpath is null) return;
         var segs = _toolpath.Segments;
-        if (executedLine <= 0) { if (_doneSegIndex > 0) { _doneChunks.Clear(); _doneSegIndex = 0; RequestRender(); } return; }
+        if (executedLine <= 0)
+        {
+            if (_doneSegIndex > 0) { _doneChunks.Clear(); _donePending.Clear(); _doneBmp.Reset(); _doneSegIndex = 0; RequestRender(); }
+            return;
+        }
         int end = _doneSegIndex;
         while (end < segs.Count && segs[end].Line < executedLine) end++;
         if (end > _doneSegIndex)
@@ -272,16 +330,54 @@ public sealed class WorkspaceView : FrameworkElement
                 }
             g.Freeze();
             _doneChunks.Add(g);
+            _donePending.Add(g);
             _doneSegIndex = end;
             RequestRender();
         }
     }
+
+    private Pen DoneLayerPen() => new(DonePen.Brush, Math.Max(1.4 / Scale, 0.08));
+
+    /// <summary>Travel moves and burn moves (shaded by power) of the prepared job.</summary>
+    private void DrawStaticToolpath(DrawingContext dc)
+    {
+        dc.PushTransform(MmTransform);
+        double w = 1.0 / Scale; // 1 px lines regardless of zoom
+        if (ShowTravel && _travelGeom is not null) dc.DrawGeometry(null, new Pen(TravelPen.Brush, 0.7 * w) { DashStyle = DashStyles.Dot }, _travelGeom);
+        for (int b = 0; b < _burnBins.Count; b++)
+        {
+            byte shade = (byte)(200 - 170 * (b + 1) / _burnBins.Count);
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(shade, (byte)(shade * 0.85), (byte)(shade * 0.7))), Math.Max(w, 0.08));
+            dc.DrawGeometry(null, pen, _burnBins[b]);
+        }
+        dc.Pop();
+    }
+
+    private void PaintLayer(LayerBitmap bmp, IEnumerable<Geometry> geoms, Pen pen) => bmp.Paint(dc =>
+    {
+        dc.PushTransform(MmTransform);
+        foreach (var g in geoms) dc.DrawGeometry(null, pen, g);
+        dc.Pop();
+    });
+
+    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
+    {
+        base.OnRenderSizeChanged(sizeInfo);
+        // Rasterising the layers costs a few hundred ms on big jobs: wait until the size stops changing.
+        _sizeSettledUtc = DateTime.UtcNow + SizeSettleDelay;
+        _settleTimer ??= new DispatcherTimer(SizeSettleDelay, DispatcherPriority.Background, (_, _) => { _settleTimer!.Stop(); InvalidateVisual(); }, Dispatcher);
+        _settleTimer.Stop();
+        _settleTimer.Start();
+    }
+
+    private static readonly TimeSpan SizeSettleDelay = TimeSpan.FromMilliseconds(250);
 
     // Geometry is built in "mm space" (machine coords, Y up) and mapped with a transform at render time.
     private Point ToMm(CPt workPt) => new(workPt.X + _workOffset.X, workPt.Y + _workOffset.Y);
 
     private void RebuildToolpath()
     {
+        _pathBmp.Reset();
         _burnBins.Clear();
         _travelGeom = null;
         if (_toolpath is null) return;
@@ -412,21 +508,32 @@ public sealed class WorkspaceView : FrameworkElement
             }
         }
 
-        // Toolpath.
+        // Toolpath: static paths, then what has been executed. While the size is still changing (window resize) the
+        // layers are stroked directly; once it settles they come from bitmaps (see LayerBitmap).
+        bool cached = DateTime.UtcNow >= _sizeSettledUtc;
         if (_toolpath is not null)
         {
-            dc.PushTransform(MmTransform);
-            double w = 1.0 / s; // 1 px lines regardless of zoom
-            if (ShowTravel && _travelGeom is not null) dc.DrawGeometry(null, new Pen(TravelPen.Brush, 0.7 * w) { DashStyle = DashStyles.Dot }, _travelGeom);
-            for (int b = 0; b < _burnBins.Count; b++)
+            if (cached)
             {
-                byte shade = (byte)(200 - 170 * (b + 1) / _burnBins.Count);
-                var pen = new Pen(new SolidColorBrush(Color.FromRgb(shade, (byte)(shade * 0.85), (byte)(shade * 0.7))), Math.Max(w, 0.08));
-                dc.DrawGeometry(null, pen, _burnBins[b]);
+                if (_pathBmp.Ensure(this, ActualWidth, ActualHeight) || !_pathBmp.Valid)
+                    _pathBmp.Paint(DrawStaticToolpath);
+                _pathBmp.DrawTo(dc);
+                if (_doneBmp.Ensure(this, ActualWidth, ActualHeight))
+                {
+                    _donePending.Clear();
+                    PaintLayer(_doneBmp, _doneChunks.Items, DoneLayerPen());
+                }
+                else if (_donePending.Count > 0) PaintLayer(_doneBmp, _donePending, DoneLayerPen());
+                _donePending.Clear();
+                _doneBmp.DrawTo(dc);
             }
-            var dp = new Pen(DonePen.Brush, Math.Max(1.4 * w, 0.08));
-            _doneChunks.Draw(dc, dp);
-            dc.Pop();
+            else
+            {
+                DrawStaticToolpath(dc);
+                dc.PushTransform(MmTransform);
+                _doneChunks.Draw(dc, DoneLayerPen());
+                dc.Pop();
+            }
         }
 
         // Burns outside the material (after Preview): red, drawn over the toolpath so they cannot be missed.
@@ -441,9 +548,20 @@ public sealed class WorkspaceView : FrameworkElement
         AppendNewSimBurns();
         if (_simChunks.Count > 0)
         {
-            dc.PushTransform(MmTransform);
-            _simChunks.Draw(dc, new Pen(SimBurnPen.Brush, Math.Max(1.6 / s, 0.08)));
-            dc.Pop();
+            var simPen = new Pen(SimBurnPen.Brush, Math.Max(1.6 / s, 0.08));
+            if (cached)
+            {
+                if (_simBmp.Ensure(this, ActualWidth, ActualHeight)) { _simPending.Clear(); PaintLayer(_simBmp, _simChunks.Items, simPen); }
+                else if (_simPending.Count > 0) PaintLayer(_simBmp, _simPending, simPen);
+                _simPending.Clear();
+                _simBmp.DrawTo(dc);
+            }
+            else
+            {
+                dc.PushTransform(MmTransform);
+                _simChunks.Draw(dc, simPen);
+                dc.Pop();
+            }
         }
 
         // Laser head.
@@ -515,7 +633,7 @@ public sealed class WorkspaceView : FrameworkElement
         lock (_simBurns)
         {
             int count = _simBurns.Count;
-            if (count < _simConsumed) { _simChunks.Clear(); _simConsumed = 0; } // cleared from elsewhere
+            if (count < _simConsumed) { _simChunks.Clear(); _simPending.Clear(); _simBmp.Reset(); _simConsumed = 0; } // cleared from elsewhere
             if (count > _simConsumed)
             {
                 fresh = new (CPt, CPt)[count - _simConsumed];
@@ -533,6 +651,7 @@ public sealed class WorkspaceView : FrameworkElement
             }
         g.Freeze();
         _simChunks.Add(g);
+        _simPending.Add(g);
     }
 
     /// <summary>Placed geometry of a vector item in mm space (machine coordinates), cached per item.</summary>
