@@ -1,8 +1,8 @@
-﻿<Project>
+<Project>
   <!-- Single source of truth for the version. A push to main with a version that has no release yet publishes it
        (.github/workflows/build.yml); tools/release.ps1 bumps it and rolls the changelog. -->
   <PropertyGroup>
-    <VersionPrefix>1.0.0</VersionPrefix>
+    <VersionPrefix>1.0.1</VersionPrefix>
     <Product>Laser Studio</Product>
     <Company>SupremeVoid</Company>
     <Authors>SupremeVoid</Authors>
